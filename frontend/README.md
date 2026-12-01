@@ -37,7 +37,18 @@ npm run build
 
 ## Datos de sustentación
 
-`src/infrastructure/localStorage.ts` contiene un conjunto mock con colaboradores y turnos. Está desactivado por defecto mediante `USE_SUSTENTACION_DEMO = false`. Para una demostración limpia, activa esa constante y borra `sat.frontend.v1` del almacenamiento local del navegador antes de recargar. Desactívala nuevamente para volver a iniciar vacío.
+La aplicación inicia vacía por defecto. Para cargar un escenario, abre la aplicación con uno de estos parámetros, por ejemplo `http://localhost:5173/?seed=exchange-valid`:
+
+| Seed | Escenario |
+|---|---|
+| `schedule` | Cinco colaboradores activos, sin turnos; programación y asignación manual. |
+| `understaffed` | Un colaborador activo; generación con franjas sin cobertura. |
+| `exchange-valid` | Intercambio que cumple las reglas entre Ana y Bruno. |
+| `exchange-invalid` | Intercambio que debe rechazarse por descanso insuficiente. |
+| `novelty-open` | Novedad médica abierta con turnos de colaboradores candidatos. |
+| `payroll` | Dos semanas de turnos para validar horas ordinarias, extras, nocturnas y dominicales. |
+
+El escenario se carga solo si `sat.frontend.v1` todavía no existe en el navegador; los datos guardados tienen prioridad sobre el parámetro. Para cambiar de escenario, elimina esa clave del almacenamiento local del sitio (solo si puedes descartar los datos actuales) y vuelve a abrir la URL con el nuevo `seed`. Sin parámetro, la aplicación continúa iniciando vacía. Las fechas de prueba se generan respecto a la semana actual.
 
 ## Roles de demostración
 

@@ -24,6 +24,36 @@ describe('local data validation', () => {
     expect(loadData()).toEqual({ data, error: null })
   })
 
+  it('loads a requested seed only when storage is empty', () => {
+    stubLocalStorage(null)
+    vi.stubGlobal('window', { location: { search: '?seed=schedule' } })
+
+    const result = loadData()
+    expect(result.data.employees).toHaveLength(5)
+    expect(result.error).toBeNull()
+  })
+
+  it('prefers saved data over a requested seed', () => {
+    const data = { ...createEmptyData(), employees: [{
+      id: 'EMP-01',
+      name: 'Laura',
+      email: 'laura@example.test',
+      jobRole: 'Operador',
+      active: true,
+    }] }
+    stubLocalStorage(JSON.stringify(data))
+    vi.stubGlobal('window', { location: { search: '?seed=schedule' } })
+
+    expect(loadData().data).toEqual(data)
+  })
+
+  it('reports an unknown seed instead of silently using another dataset', () => {
+    stubLocalStorage(null)
+    vi.stubGlobal('window', { location: { search: '?seed=unknown' } })
+
+    expect(loadData().error).toContain('no existe')
+  })
+
   it('continues to load legacy employees with the unused weeklyHours field', () => {
     const data = {
       ...createEmptyData(),
