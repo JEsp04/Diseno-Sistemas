@@ -1,4 +1,4 @@
-import type { AppData, Employee, LaborRules, PayrollRow, Shift } from './types'
+import type { Employee, LaborRules, Shift } from './types'
 
 const HOUR_MS = 60 * 60 * 1000
 
@@ -40,6 +40,16 @@ export function workerForShift(shift: Shift): string | null {
   if (shift.substituteEmployeeId) return shift.substituteEmployeeId
   if (shift.status === 'assigned') return shift.employeeId
   return null
+}
+
+function assignedHoursForWeek(employeeId: string, shifts: Shift[], weekStart: string): number {
+  return shifts
+    .filter(
+      (shift) =>
+        workerForShift(shift) === employeeId &&
+        getWeekStart(new Date(shift.startsAt)) === weekStart,
+    )
+    .reduce((sum, shift) => sum + shiftHours(shift), 0)
 }
 
 export function validateAssignment(
@@ -84,7 +94,7 @@ export function validateAssignment(
     }
   }
 
-  const assignedHours = existing.reduce((sum, shift) => sum + shiftHours(shift), 0)
+  const assignedHours = assignedHoursForWeek(employeeId, existing, getWeekStart(new Date(startsAt)))
   const proposedHours = (end - start) / HOUR_MS
   if (assignedHours + proposedHours > rules.weeklyMaxHours) {
     errors.push(`Supera el máximo semanal de ${rules.weeklyMaxHours} horas.`)
@@ -99,30 +109,32 @@ export function generateWeeklyShifts(
 ): Shift[] {
   const activeEmployees = employees.filter((employee) => employee.active)
   const shifts: Shift[] = []
+  const hoursByEmployee = new Map<string, number>()
+  for (const employee of activeEmployees) hoursByEmployee.set(employee.id, 0)
 
   for (let offset = 6; offset < 174; offset += rules.shiftHours) {
     const startsAt = makeWeekShiftDate(weekStart, offset).toISOString()
     const endsAt = makeWeekShiftDate(weekStart, offset + rules.shiftHours).toISOString()
     const ranked = [...activeEmployees].sort((a, b) => {
-      const hoursA = shifts
-        .filter((shift) => workerForShift(shift) === a.id)
-        .reduce((sum, shift) => sum + shiftHours(shift), 0)
-      const hoursB = shifts
-        .filter((shift) => workerForShift(shift) === b.id)
-        .reduce((sum, shift) => sum + shiftHours(shift), 0)
+      const hoursA = hoursByEmployee.get(a.id) ?? 0
+      const hoursB = hoursByEmployee.get(b.id) ?? 0
       return hoursA - hoursB || a.name.localeCompare(b.name)
     })
     const employee = ranked.find(
       (candidate) =>
         validateAssignment(candidate.id, startsAt, endsAt, activeEmployees, shifts, rules).length === 0,
     )
-    shifts.push({
+    const newShift: Shift = {
       id: createId('shift'),
       employeeId: employee?.id ?? null,
       startsAt,
       endsAt,
       status: employee ? 'assigned' : 'uncovered',
-    })
+    }
+    shifts.push(newShift)
+    if (employee) {
+      hoursByEmployee.set(employee.id, (hoursByEmployee.get(employee.id) ?? 0) + shiftHours(newShift))
+    }
   }
   return shifts
 }
@@ -163,12 +175,11 @@ export function getSubstituteCandidates(
   rules: LaborRules,
 ): Employee[] {
   const targetEmployee = employees.find((employee) => employee.id === target.employeeId)
+  const targetWeekStart = getWeekStart(new Date(target.startsAt))
   const hoursByEmployee = new Map(
     employees.map((employee) => [
       employee.id,
-      shifts
-        .filter((shift) => workerForShift(shift) === employee.id)
-        .reduce((sum, shift) => sum + shiftHours(shift), 0),
+      assignedHoursForWeek(employee.id, shifts, targetWeekStart),
     ]),
   )
   return employees
@@ -189,72 +200,6 @@ export function getSubstituteCandidates(
     .sort((a, b) => (hoursByEmployee.get(a.id) ?? 0) - (hoursByEmployee.get(b.id) ?? 0) || a.name.localeCompare(b.name))
 }
 
-export function calculatePayroll(data: AppData): PayrollRow[] {
-  return data.employees.map((employee) => {
-    const worked = data.shifts.filter((shift) => workerForShift(shift) === employee.id)
-    const totalHours = worked.reduce((sum, shift) => sum + shiftHours(shift), 0)
-    const nightHours = worked.reduce((sum, shift) => sum + nightOverlapHours(shift), 0)
-    const sundayHours = worked.reduce((sum, shift) => sum + sundayOverlapHours(shift), 0)
-    return {
-      employeeId: employee.id,
-      employeeName: employee.name,
-      ordinaryHours: Math.min(totalHours, data.rules.weeklyMaxHours),
-      overtimeHours: Math.max(0, totalHours - data.rules.weeklyMaxHours),
-      nightHours,
-      sundayHours,
-      totalHours,
-    }
-  })
-}
-
-export function payrollCsv(rows: PayrollRow[]): string {
-  const quote = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`
-  const header = ['Colaborador', 'ID', 'Horas ordinarias', 'Horas extra', 'Horas nocturnas', 'Horas domingo', 'Total horas']
-  const body = rows.map((row) =>
-    [
-      row.employeeName,
-      row.employeeId,
-      row.ordinaryHours,
-      row.overtimeHours,
-      row.nightHours,
-      row.sundayHours,
-      row.totalHours,
-    ]
-      .map(quote)
-      .join(','),
-  )
-  return `\uFEFF${[header.map(quote).join(','), ...body].join('\r\n')}`
-}
-
 export function createId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-}
-
-function nightOverlapHours(shift: Shift): number {
-  const start = new Date(shift.startsAt).getTime()
-  const end = new Date(shift.endsAt).getTime()
-  let total = 0
-  const day = new Date(start)
-  day.setHours(0, 0, 0, 0)
-  for (let cursor = day.getTime(); cursor < end; cursor += 24 * HOUR_MS) {
-    total += overlap(start, end, cursor, cursor + 6 * HOUR_MS)
-    total += overlap(start, end, cursor + 22 * HOUR_MS, cursor + 24 * HOUR_MS)
-  }
-  return total
-}
-
-function sundayOverlapHours(shift: Shift): number {
-  const start = new Date(shift.startsAt).getTime()
-  const end = new Date(shift.endsAt).getTime()
-  let total = 0
-  const day = new Date(start)
-  day.setHours(0, 0, 0, 0)
-  for (let cursor = day.getTime(); cursor < end; cursor += 24 * HOUR_MS) {
-    if (new Date(cursor).getDay() === 0) total += overlap(start, end, cursor, cursor + 24 * HOUR_MS)
-  }
-  return total
-}
-
-function overlap(start: number, end: number, rangeStart: number, rangeEnd: number): number {
-  return Math.max(0, Math.min(end, rangeEnd) - Math.max(start, rangeStart)) / HOUR_MS
 }

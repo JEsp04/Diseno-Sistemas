@@ -29,7 +29,7 @@ Se agrego un frontend React + TypeScript + Vite en `frontend/`, sin backend ni b
 | **RNF-03** | Interfaz responsive; verificada visualmente en escritorio y viewport de 375 px. | No se ha realizado estudio SUS ni auditoria formal de accesibilidad. |
 | **RNF-04 / RNF-05** | No implementados. | Disponibilidad, API, concurrencia, latencia y pruebas de carga requieren infraestructura/backend, fuera del alcance acordado. |
 
-La aplicacion inicia vacia por defecto. Los datos mock de sustentacion estan desactivados en `frontend/src/storage.ts` mediante `USE_SUSTENTACION_DEMO`; el frontend conserva los cambios en el navegador actual, sin sincronizacion entre dispositivos.
+La aplicacion inicia vacia por defecto. Los datos mock de sustentacion estan desactivados en `frontend/src/infrastructure/localStorage.ts` mediante `USE_SUSTENTACION_DEMO`; el frontend conserva los cambios en el navegador actual, sin sincronizacion entre dispositivos.
 
 ## Hallazgos por requisito e historia de usuario
 

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { generateWeeklyShifts, getWeekStart, payrollCsv, validateAssignment, validateSwap } from './domain'
-import type { Employee, LaborRules, PayrollRow, Shift } from './types'
+import {
+  generateWeeklyShifts,
+  getSubstituteCandidates,
+  getWeekStart,
+  validateAssignment,
+  validateSwap,
+} from './scheduling'
+import type { Employee, LaborRules, Shift } from './types'
 
 const rules: LaborRules = { weeklyMaxHours: 47, minimumRestHours: 12, shiftHours: 8 }
 const employees: Employee[] = ['A', 'B', 'C', 'D', 'E'].map((id, index) => ({
@@ -8,7 +14,6 @@ const employees: Employee[] = ['A', 'B', 'C', 'D', 'E'].map((id, index) => ({
   name: `Persona ${index + 1}`,
   email: '',
   jobRole: 'Operador',
-  weeklyHours: 0,
   active: true,
 }))
 const shift = (id: string, employeeId: string, start: number, end: number): Shift => ({
@@ -18,6 +23,18 @@ const shift = (id: string, employeeId: string, start: number, end: number): Shif
   endsAt: new Date(Date.UTC(2026, 0, 5, end)).toISOString(),
   status: 'assigned',
 })
+
+const shiftOnDay = (id: string, employeeId: string, dayOffset: number, startHour: number): Shift => {
+  const startsAt = new Date(2026, 0, 5 + dayOffset, startHour)
+  const endsAt = new Date(startsAt.getTime() + 8 * 60 * 60 * 1000)
+  return {
+    id,
+    employeeId,
+    startsAt: startsAt.toISOString(),
+    endsAt: endsAt.toISOString(),
+    status: 'assigned',
+  }
+}
 
 describe('schedule business rules', () => {
   it('normalizes a reference date to Monday for weekly scheduling', () => {
@@ -54,11 +71,53 @@ describe('schedule business rules', () => {
     expect(sameAssignmentErrors).toContain('El turno se cruza con otra asignación.')
   })
 
+  it('does not count previous-week hours against a new weekly assignment', () => {
+    const previousWeek = Array.from({ length: 5 }, (_, day) =>
+      shiftOnDay(`previous-${day}`, 'A', day, 6),
+    )
+    const nextWeekShift = shiftOnDay('next-week', 'A', 7, 6)
+
+    expect(
+      validateAssignment(
+        'A',
+        nextWeekShift.startsAt,
+        nextWeekShift.endsAt,
+        employees,
+        previousWeek,
+        rules,
+      ),
+    ).toEqual([])
+  })
+
+  it('ranks substitute candidates by hours in the target week only', () => {
+    const target = { ...shiftOnDay('target', 'A', 7, 6), status: 'absent' as const }
+    const previousWeekLoad = Array.from({ length: 5 }, (_, day) =>
+      shiftOnDay(`previous-${day}`, 'B', day, 6),
+    )
+    const targetWeekLoad = [
+      shiftOnDay('current-1', 'C', 8, 6),
+      shiftOnDay('current-2', 'C', 10, 6),
+    ]
+
+    const candidates = getSubstituteCandidates(
+      target,
+      employees.slice(0, 3),
+      [...previousWeekLoad, ...targetWeekLoad, target],
+      rules,
+    )
+
+    expect(candidates.map((candidate) => candidate.id)).toEqual(['B', 'C'])
+  })
+
   it('generates a continuous weekly schedule and marks uncovered work when no staff exists', () => {
     const week = generateWeeklyShifts(employees, rules, '2026-01-05')
     expect(week).toHaveLength(21)
     expect(week.every((item) => item.status === 'assigned')).toBe(true)
     expect(new Date(week[0].startsAt).getHours()).toBe(6)
+    const assignmentsByEmployee = employees.map(
+      (employee) => week.filter((item) => item.employeeId === employee.id).length,
+    )
+    expect(Math.max(...assignmentsByEmployee) - Math.min(...assignmentsByEmployee)).toBeLessThanOrEqual(1)
 
     const uncovered = generateWeeklyShifts([], rules, '2026-01-05')
     expect(uncovered).toHaveLength(21)
@@ -80,19 +139,4 @@ describe('schedule business rules', () => {
     expect(validateSwap(first, second, employees, [first, second], rules)).toEqual([])
   })
 
-  it('exports a quoted CSV header and escapes commas and quotes in names', () => {
-    const row: PayrollRow = {
-      employeeId: 'EMP-01',
-      employeeName: 'Ana, "Luz"',
-      ordinaryHours: 8,
-      overtimeHours: 0,
-      nightHours: 0,
-      sundayHours: 0,
-      totalHours: 8,
-    }
-    const csv = payrollCsv([row])
-    expect(csv).toContain('"Colaborador","ID","Horas ordinarias"')
-    expect(csv).toContain('"Ana, ""Luz"""')
-    expect(csv.split('\r\n')).toHaveLength(2)
-  })
 })

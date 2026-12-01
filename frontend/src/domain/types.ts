@@ -1,19 +1,10 @@
-export type SystemRole = 'admin' | 'supervisor' | 'employee'
-export type PageKey =
-  | 'dashboard'
-  | 'schedule'
-  | 'employees'
-  | 'rules'
-  | 'exchanges'
-  | 'novelties'
-  | 'payroll'
+
 
 export interface Employee {
   id: string
   name: string
   email: string
   jobRole: string
-  weeklyHours: number
   active: boolean
 }
 
@@ -60,12 +51,6 @@ export interface AppData {
   shifts: Shift[]
   exchanges: ExchangeRequest[]
   novelties: Novelty[]
-}
-
-export interface SessionUser {
-  name: string
-  role: SystemRole
-  employeeId?: string
 }
 
 export interface PayrollRow {
